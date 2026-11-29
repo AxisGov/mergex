@@ -58,9 +58,11 @@ MODO="$(expx_modo "$HOOK" "$PADRAO" "$RAIZ")"
 [ "$MODO" = "desligado" ] && exit 0
 
 # leva_arvore <comando> — 0 quando um `git commit` do comando tem `--all`, `-a`
-# ou `a` em flag curta combinada (`-am`, `-aF`). O texto entre aspas sai antes:
-# um `-a` na mensagem não é flag. `-i`, `-o` e pathspec não são interpretados
-# (limite registrado na DM-361).
+# ou `a` em flag curta combinada (`-am`, `-aF`). As aspas saem e o conteúdo fica,
+# com espaço e separador de dentro trocados por `Q`: `"--all"` é a flag, e uma
+# mensagem de várias palavras não casa. O valor de `-m`, `-F` e das outras opções
+# com argumento é pulado: `-m "-a"` não é flag. `-i`, `-o` e pathspec não são
+# interpretados (limite registrado na DM-361).
 leva_arvore() {
   printf '%s\n' "$1" | awk '
     {
@@ -68,12 +70,17 @@ leva_arvore() {
       for (i = 1; i <= n; i++) {
         c = substr($0, i, 1)
         if (q != "") {
-          if (q == "\"" && c == "\\") i++
-          else if (c == q) q = ""
+          if (q == "\"" && c == "\\") { i++; c = substr($0, i, 1) }
+          else if (c == q) { q = ""; continue }
+          printf "%s", (c ~ /[[:space:];&|()]/ ? "Q" : c)
           continue
         }
-        if (c == "\\") { if (i == n) junta = 1; else { i++; printf "Q" }; continue }
-        if (c == "\"" || c == "\047") { q = c; printf "Q"; continue }
+        if (c == "\\") {
+          if (i == n) junta = 1
+          else { i++; c = substr($0, i, 1); printf "%s", (c ~ /[[:space:];&|()]/ ? "Q" : c) }
+          continue
+        }
+        if (c == "\"" || c == "\047") { q = c; continue }
         printf "%s", c
       }
       if (q == "") { if (junta) printf " "; else printf "\n" }
@@ -87,6 +94,8 @@ leva_arvore() {
         for (j = 1; j <= na; j++) {
           if (a[j] == "--") break
           if (a[j] == "--all" || a[j] ~ /^-[einopqsvz]*a[A-Za-z]*$/) achou = 1
+          # opção que recebe o valor na palavra seguinte: o valor não é flag
+          if (a[j] ~ /^-[A-Za-z]*[mFCct]$/ || a[j] ~ /^--(message|file|reuse-message|reedit-message|fixup|squash|author|date|template|cleanup|trailer)$/) j++
         }
       }
     }

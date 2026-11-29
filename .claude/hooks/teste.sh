@@ -1091,6 +1091,11 @@ caso "indice vazio sem -a: nao e assunto"   mergex/commit-por-task.sh "$(bash_js
 caso "-a na mensagem nao e flag"            mergex/commit-por-task.sh "$(bash_json 'git commit -m "usa -a aqui"')" 0
 caso "-am, indice vazio, duas tasks: barra" mergex/commit-por-task.sh "$(bash_json 'git commit -am x')" 2
 caso "--all, indice vazio, duas tasks: barra" mergex/commit-por-task.sh "$(bash_json 'git commit --all -m x')" 2
+# opção entre aspas continua opção para o Git (CodeAnt no mergex#128)
+caso "\"--all\" entre aspas: barra"          mergex/commit-por-task.sh "$(bash_json 'git commit "--all" -m x')" 2
+caso "'-am' entre aspas: barra"             mergex/commit-por-task.sh "$(bash_json "git commit '-am' x")" 2
+caso "-m \"-a\": o valor nao e flag"          mergex/commit-por-task.sh "$(bash_json 'git commit -m "-a"')" 0
+caso "-F -a: o valor nao e flag"            mergex/commit-por-task.sh "$(bash_json 'git commit -F -a')" 0
 git add src/a.ts src/b.ts
 echo '{"expx_hooks":1,"hooks":{"commit-por-task":{"modo":"desligado"}}}' > .expx/hooks.json
 caso "desligado nao age"        mergex/commit-por-task.sh "$(bash_json 'git commit -m x')" 0
