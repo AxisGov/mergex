@@ -49,10 +49,31 @@ CMD="$(printf '%s' "$ENTRADA" | jq -r '.tool_input.command // empty' 2>/dev/null
 # linha e sai dá SIGPIPE ao printf quando o comando passa do buffer do pipe — o
 # pipeline devolvia 141 e este `|| exit 0` pulava o hook (rodada extra da
 # revisão). Sem `-q` o grep lê até o fim, e o status é só dele.
-printf '%s' "$CMD" | grep -E 'git([[:space:]]+-[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)' >/dev/null || exit 0
+# Opções globais antes do subcomando, inclusive as que levam argumento separado
+# (`git -C <dir> commit`, `git -c k=v commit`), com o argumento entre aspas ou
+# não: o mesmo padrão do `sem-segredo.sh` (DM-362).
+GIT_ANTES='(^|[;&|[:space:]])git([[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path|--super-prefix)[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|([^[:space:]\]|\\.)+)|[[:space:]]+-[^[:space:]]+)*[[:space:]]+'
+printf '%s' "$CMD" | grep -E "${GIT_ANTES}commit([[:space:]]|\$)" >/dev/null || exit 0
 
 CWD="$(printf '%s' "$ENTRADA" | jq -r '.cwd // empty' 2>/dev/null)"
-RAIZ="$(expx_raiz "${CWD:-$PWD}")"
+# O repositório do commit é o do diretório efetivo: com `-C <dir>` (vários se
+# compõem, como no Git; relativo ao cwd do evento), o do diretório dado. Diretório
+# que não se resolve (variável, `~`, escape, inexistente): vale o cwd, como antes.
+# Um repositório só; o `sem-segredo.sh` é quem varre todos os alvos.
+DIR_GIT="${CWD:-$PWD}"
+ARG_SH="(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)"
+PREFIXO_COMMIT="$(printf '%s' "$CMD" | grep -aEo -e "${GIT_ANTES}commit([[:space:]]|\$)" | head -n 1)"
+while IFS= read -r alvo_c; do
+  [ -n "$alvo_c" ] || continue
+  case "$alvo_c" in \"*\") alvo_c="${alvo_c#\"}"; alvo_c="${alvo_c%\"}" ;; \'*\') alvo_c="${alvo_c#\'}"; alvo_c="${alvo_c%\'}" ;; esac
+  case "$alvo_c" in ''|*'$'*|*'`'*|*\\*|'~'*) DIR_GIT="${CWD:-$PWD}"; break ;; esac
+  alvo_c="$(expx_caminho_local "$alvo_c")"
+  case "$alvo_c" in /*) DIR_GIT="$alvo_c" ;; *) DIR_GIT="$DIR_GIT/$alvo_c" ;; esac
+done <<EXPX_C
+$(printf '%s' "$PREFIXO_COMMIT" | grep -aEo -e "-C[[:space:]]+$ARG_SH" | sed -E 's/^-C[[:space:]]+//')
+EXPX_C
+[ -d "$DIR_GIT" ] || DIR_GIT="${CWD:-$PWD}"
+RAIZ="$(expx_raiz "$DIR_GIT")"
 
 MODO="$(expx_modo "$HOOK" "$PADRAO" "$RAIZ")"
 [ "$MODO" = "desligado" ] && exit 0
@@ -89,7 +110,7 @@ leva_arvore() {
     {
       m = split($0, seg, /[;&|()]+/)
       for (k = 1; k <= m; k++) {
-        if (!match(seg[k], /git([[:space:]]+-[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)/)) continue
+        if (!match(seg[k], /git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)/)) continue
         na = split(substr(seg[k], RSTART + RLENGTH), a, /[[:space:]]+/)
         for (j = 1; j <= na; j++) {
           if (a[j] == "--") break
