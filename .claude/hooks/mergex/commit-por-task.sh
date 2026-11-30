@@ -62,7 +62,7 @@ CWD="$(printf '%s' "$ENTRADA" | jq -r '.cwd // empty' 2>/dev/null)"
 # Um repositório só; o `sem-segredo.sh` é quem varre todos os alvos.
 DIR_GIT="${CWD:-$PWD}"
 ARG_SH="(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)"
-PREFIXO_COMMIT="$(printf '%s' "$CMD" | grep -aEo -e "${GIT_ANTES}commit([[:space:]]|\$)" | head -n 1)"
+PREFIXO_COMMIT="$(printf '%s' "$CMD" | grep -aEo -e "${GIT_ANTES}commit([[:space:]]|\$)" | awk 'NR == 1')"
 while IFS= read -r alvo_c; do
   [ -n "$alvo_c" ] || continue
   case "$alvo_c" in \"*\") alvo_c="${alvo_c#\"}"; alvo_c="${alvo_c%\"}" ;; \'*\') alvo_c="${alvo_c#\'}"; alvo_c="${alvo_c%\'}" ;; esac
