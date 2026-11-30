@@ -65,8 +65,10 @@ ARG_SH="(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)"
 PREFIXO_COMMIT="$(printf '%s' "$CMD" | grep -aEo -e "${GIT_ANTES}commit([[:space:]]|\$)" | awk 'NR == 1')"
 while IFS= read -r alvo_c; do
   [ -n "$alvo_c" ] || continue
+  # `~` só expande fora de aspas; entre aspas é nome literal de diretório.
+  case "$alvo_c" in '~'*) DIR_GIT="${CWD:-$PWD}"; break ;; esac
   case "$alvo_c" in \"*\") alvo_c="${alvo_c#\"}"; alvo_c="${alvo_c%\"}" ;; \'*\') alvo_c="${alvo_c#\'}"; alvo_c="${alvo_c%\'}" ;; esac
-  case "$alvo_c" in ''|*'$'*|*'`'*|*\\*|'~'*) DIR_GIT="${CWD:-$PWD}"; break ;; esac
+  case "$alvo_c" in ''|*'$'*|*'`'*|*\\*) DIR_GIT="${CWD:-$PWD}"; break ;; esac
   alvo_c="$(expx_caminho_local "$alvo_c")"
   case "$alvo_c" in /*) DIR_GIT="$alvo_c" ;; *) DIR_GIT="$DIR_GIT/$alvo_c" ;; esac
 done <<EXPX_C
@@ -110,7 +112,7 @@ leva_arvore() {
     {
       m = split($0, seg, /[;&|()]+/)
       for (k = 1; k <= m; k++) {
-        if (!match(seg[k], /git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)/)) continue
+        if (!match(seg[k], /git([[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path|--super-prefix)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)/)) continue
         na = split(substr(seg[k], RSTART + RLENGTH), a, /[[:space:]]+/)
         for (j = 1; j <= na; j++) {
           if (a[j] == "--") break
