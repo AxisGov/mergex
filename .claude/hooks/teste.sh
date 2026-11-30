@@ -1096,6 +1096,25 @@ caso "\"--all\" entre aspas: barra"          mergex/commit-por-task.sh "$(bash_j
 caso "'-am' entre aspas: barra"             mergex/commit-por-task.sh "$(bash_json "git commit '-am' x")" 2
 caso "-m \"-a\": o valor nao e flag"          mergex/commit-por-task.sh "$(bash_json 'git commit -m "-a"')" 0
 caso "-F -a: o valor nao e flag"            mergex/commit-por-task.sh "$(bash_json 'git commit -F -a')" 0
+# DM-362: opções globais com argumento (-C <dir>, -c k=v) entre git e commit
+git add src/a.ts src/b.ts
+caso "git -C <raiz> commit, duas tasks: barra"  mergex/commit-por-task.sh "$(bash_json "git -C $RAIZ_T commit -m x")" 2
+caso "git -c k=v commit, duas tasks: barra"     mergex/commit-por-task.sh "$(bash_json 'git -c user.name=x commit -m x')" 2
+caso "git -C \"<raiz>\" commit, aspas: barra"     mergex/commit-por-task.sh "$(bash_json "git -C \"$RAIZ_T\" commit -m x")" 2
+caso "git -C . -c k=v commit: barra"            mergex/commit-por-task.sh "$(bash_json 'git -C . -c user.name=x commit -m x')" 2
+git reset -q
+caso "git -C <raiz> commit -am, indice vazio: barra" mergex/commit-por-task.sh "$(bash_json "git -C $RAIZ_T commit -am x")" 2
+caso "git -C <raiz> commit -m, indice vazio: passa"  mergex/commit-por-task.sh "$(bash_json "git -C $RAIZ_T commit -m x")" 0
+caso "git -c k=v commit -am, indice vazio: barra"    mergex/commit-por-task.sh "$(bash_json 'git -c user.name=x commit -am x')" 2
+# cwd fora do repositório: o -C aponta o repositório do commit
+caso "git -C <subdir> commit -am, cwd fora do repo: barra" mergex/commit-por-task.sh "$(jq -cn --arg c "git -C $RAIZ_T/src commit -am x" --arg w "$SEMGIT_T" '{tool_name:"Bash",cwd:$w,tool_input:{command:$c}}')" 2
+caso "git -C src commit -am, cwd = raiz (relativo): barra"  mergex/commit-por-task.sh "$(bash_json 'git -C src commit -am x')" 2
+# CodeAnt #129: --git-dir/--work-tree com valor separado e `~` entre aspas
+caso "git --git-dir <d> --work-tree <w> commit -am: barra" mergex/commit-por-task.sh "$(bash_json "git --git-dir $RAIZ_T/.git --work-tree $RAIZ_T commit -am x")" 2
+# cwd fora do repositório, com um diretório chamado `~` que leva a ele
+ln -s "$RAIZ_T" "$SEMGIT_T/~"
+caso "git -C '~' commit -am, ~ literal: barra" mergex/commit-por-task.sh "$(jq -cn --arg c "git -C '~' commit -am x" --arg w "$SEMGIT_T" '{tool_name:"Bash",cwd:$w,tool_input:{command:$c}}')" 2
+rm "$SEMGIT_T/~"
 git add src/a.ts src/b.ts
 echo '{"expx_hooks":1,"hooks":{"commit-por-task":{"modo":"desligado"}}}' > .expx/hooks.json
 caso "desligado nao age"        mergex/commit-por-task.sh "$(bash_json 'git commit -m x')" 0
