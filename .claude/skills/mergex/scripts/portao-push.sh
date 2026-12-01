@@ -98,9 +98,12 @@ RAIZ="$(git rev-parse --show-toplevel 2>/dev/null)" \
 # O PreToolUse do sem-segredo vê o commit antes de ele existir e não vê o que o
 # próprio comando gera nem o commit feito por fora; o V10 do portão é instrução,
 # não script. Aqui, com a MESMA tabela (segredo-tabela.sh), varre-se o que o push
-# publica: a mensagem e as linhas adicionadas (contra o primeiro pai, também em
-# merge: a resolução de conflito publica conteúdo) de cada commit que o remoto
-# não tem, e a mensagem da tag anotada. Modo: o do `sem-segredo` em
+# publica: a mensagem e as linhas adicionadas de cada commit que o remoto não
+# tem, e a mensagem da tag anotada. Commit comum: contra o pai. Merge: só as
+# linhas novas em relação a TODOS os pais (diff combinado), porque cada pai já
+# está no servidor ou entra no intervalo e é varrido no próprio commit; a
+# resolução de conflito com conteúdo novo continua varrida, e o que a feature só
+# trouxe da main publicada não volta como novo (DM-363). Modo: o do `sem-segredo` em
 # .expx/hooks.json, pela expx_modo do base.sh (nasce bloqueio); `desligado` não
 # varre e não exige a tabela. Sem base.sh, o modo não se lê: vale bloqueio.
 # Qualquer falha de leitura (tabela, rev-list, objeto, diff) em modo ativo não
@@ -140,18 +143,29 @@ if [ "$SEG_DISP_OK" = 1 ]; then
 fi
 _seg_nulo() { case "$1" in *[!0]*) return 1 ;; esac; return 0; }
 _seg_mais() { awk '/^diff --git / { h = 0; next } /^@@/ { h = 1; next } h && /^\+/ { print substr($0, 2) }'; }
-# _seg_commit <sha> — mensagem e linhas adicionadas do commit, contra o primeiro pai
+# _seg_comb <n pais> — do diff combinado, as linhas com `+` em todas as colunas:
+# novas em relação a cada pai
+_seg_comb() {
+  awk -v n="$1" 'BEGIN { for (i = 0; i < n; i++) pre = pre "+" }
+    /^diff --(git|combined|cc) / { h = 0; next } /^@@/ { h = 1; next }
+    h && substr($0, 1, n) == pre { print substr($0, n + 1) }'
+}
+# _seg_commit <sha> — mensagem e linhas adicionadas do commit: contra o pai, ou,
+# no merge, as novas em relação a todos os pais
 _seg_commit() {
-  local c="$1" pai ps escopo=()
+  local c="$1" pai ps np escopo=()
   git log -1 --format=%B "$c" -- 2>/dev/null || return 1
   pai="$(git rev-list --parents -n 1 "$c" 2>/dev/null)" || return 1
+  np="$(printf '%s' "$pai" | awk '{ print NF - 1 }')"
   pai="$(printf '%s' "$pai" | awk '{ print $2 }')"
   if [ "$SEG_DISP_OK" = 1 ]; then
     while IFS= read -r ps; do escopo+=("$ps"); done \
       < <(segredo_dispensaveis_commit "$c" "$pai" | segredo_pathspec_excluir)
     [ "${#escopo[@]}" -gt 0 ] && escopo=(":(top)" "${escopo[@]}")
   fi
-  if [ -n "$pai" ]; then
+  if [ "$np" -gt 1 ]; then
+    git diff-tree -c -p --text --no-ext-diff --no-textconv --no-color -U0 "$c" -- ${escopo[@]+"${escopo[@]}"} 2>/dev/null | _seg_comb "$np"
+  elif [ -n "$pai" ]; then
     git diff --text --no-ext-diff --no-textconv --no-color -U0 "$pai" "$c" -- ${escopo[@]+"${escopo[@]}"} 2>/dev/null | _seg_mais
   else
     git diff-tree --root -p --text --no-ext-diff --no-textconv --no-color -U0 "$c" -- ${escopo[@]+"${escopo[@]}"} 2>/dev/null | _seg_mais
