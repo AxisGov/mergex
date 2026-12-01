@@ -1115,6 +1115,10 @@ caso "git --git-dir <d> --work-tree <w> commit -am: barra" mergex/commit-por-tas
 ln -s "$RAIZ_T" "$SEMGIT_T/~"
 caso "git -C '~' commit -am, ~ literal: barra" mergex/commit-por-task.sh "$(jq -cn --arg c "git -C '~' commit -am x" --arg w "$SEMGIT_T" '{tool_name:"Bash",cwd:$w,tool_input:{command:$c}}')" 2
 rm "$SEMGIT_T/~"
+# CodeAnt no conselhos#445: --git-dir/--work-tree apontam o repositório, com o cwd fora dele
+caso "git --git-dir <d> --work-tree <w> commit -am, cwd fora do repo: barra" mergex/commit-por-task.sh "$(jq -cn --arg c "git --git-dir $RAIZ_T/.git --work-tree $RAIZ_T commit -am x" --arg w "$SEMGIT_T" '{tool_name:"Bash",cwd:$w,tool_input:{command:$c}}')" 2
+caso "git --git-dir=<d> --work-tree=<w> commit -am, cwd fora do repo: barra" mergex/commit-por-task.sh "$(jq -cn --arg c "git --git-dir=$RAIZ_T/.git --work-tree=$RAIZ_T commit -am x" --arg w "$SEMGIT_T" '{tool_name:"Bash",cwd:$w,tool_input:{command:$c}}')" 2
+caso "git --git-dir <inexistente> commit -am: vale o cwd, passa" mergex/commit-por-task.sh "$(jq -cn --arg c "git --git-dir $SEMGIT_T/nada commit -am x" --arg w "$SEMGIT_T" '{tool_name:"Bash",cwd:$w,tool_input:{command:$c}}')" 0
 git add src/a.ts src/b.ts
 echo '{"expx_hooks":1,"hooks":{"commit-por-task":{"modo":"desligado"}}}' > .expx/hooks.json
 caso "desligado nao age"        mergex/commit-por-task.sh "$(bash_json 'git commit -m x')" 0
