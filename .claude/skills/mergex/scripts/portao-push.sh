@@ -164,7 +164,7 @@ _seg_commit() {
     [ "${#escopo[@]}" -gt 0 ] && escopo=(":(top)" "${escopo[@]}")
   fi
   if [ "$np" -gt 1 ]; then
-    git diff-tree -c -p --text --no-ext-diff --no-textconv --no-color -U0 "$c" -- ${escopo[@]+"${escopo[@]}"} 2>/dev/null | _seg_comb "$np"
+    git diff-tree -r -c -p --text --no-ext-diff --no-textconv --no-color -U0 "$c" -- ${escopo[@]+"${escopo[@]}"} 2>/dev/null | _seg_comb "$np"
   elif [ -n "$pai" ]; then
     git diff --text --no-ext-diff --no-textconv --no-color -U0 "$pai" "$c" -- ${escopo[@]+"${escopo[@]}"} 2>/dev/null | _seg_mais
   else

@@ -195,6 +195,11 @@ integra_main dm363-edita; g merge -q --no-ff --no-commit main 2>/dev/null
 printf 'K=%s\nZ=%s0\n' "$SK" "$SK" > "$R/da-main.txt"; g add -A; g commit -q -m integra
 empurra refs/heads/feature/s refs/heads/feature/s
 [ "$rc" = 1 ] && passa 'merge que acrescenta linha nova a arquivo da main: barra' || quebra "DM-363 edita: $(mostra)"
+integra_main dm363-sub; g merge -q --no-ff --no-commit main 2>/dev/null
+mkdir -p "$R/a/b/c"; printf 'Z=%s0
+' "$SK" > "$R/a/b/c/fundo.txt"; g add -A; g commit -q -m integra
+empurra refs/heads/feature/s refs/heads/feature/s
+[ "$rc" = 1 ] && passa 'merge com linha nova em arquivo de subpasta: barra' || quebra "DM-363 subpasta: $(mostra)"
 
 echo '== modo, limite e sinal =='
 repo aviso; modo aviso; printf 'K=%s\n' "$SK" > "$R/a.txt"; commita
