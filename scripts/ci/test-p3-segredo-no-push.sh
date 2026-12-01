@@ -146,7 +146,8 @@ por_sprint c1; printf 'ok\n' > "$R/p2.txt"; commita p2
 empurra refs/heads/feature/s refs/heads/feature/s
 [ "$rc" = 0 ] && passa 'P2 limpo sobre P1, com M da main no meio: passa' || quebra "C1: $(mostra)"
 URL_PUSH="$aux/nao-existe.git" empurra refs/heads/feature/s refs/heads/feature/s
-[ "$rc" = 1 ] && diz 'chave de API' && passa 'C1 com a consulta que falha: o achado fica (falha fechada)' || quebra "C1 sem consulta: $(mostra)"
+# M so traz o que P1 ja publicou: no diff combinado nao ha linha nova, e nada a consultar (DM-363).
+[ "$rc" = 0 ] && passa 'C1 com a consulta que falha: M nao traz linha nova, passa sem consultar' || quebra "C1 sem consulta: $(mostra)"
 
 por_sprint c1-novo; printf 'Z=%s0\n' "$SK" > "$R/p2.txt"; commita p2
 empurra refs/heads/feature/s refs/heads/feature/s
@@ -169,6 +170,36 @@ empurra refs/heads/feature/s refs/heads/feature/s
 [ "$rc" = 0 ] && passa '301 commits ja publicados na main, integrados na feature: passa' || quebra "C1 grande: $(mostra)"
 URL_PUSH="$aux/nao-existe.git" empurra refs/heads/feature/s refs/heads/feature/s
 [ "$rc" = 1 ] && diz 'grande demais' && passa 'acima do limite com a consulta que falha: barra (falha fechada)' || quebra "C1 grande sem consulta: $(mostra)"
+
+# DM-363 (conselhos, 59df63a7): a main publicada traz uma linha que casa a tabela; o
+# merge de integracao na feature nao a publica de novo. Conteudo novo so na resolucao
+# do merge continua barrando.
+integra_main() {
+  repo "$1"; g checkout -q -b feature/s; printf 'ok\n' > "$R/s.txt"; commita p1
+  g push -q origin feature/s 2>/dev/null; g checkout -q main
+  printf 'K=%s\n' "$SK" > "$R/da-main.txt"; commita main-com-linha; g push -q origin main 2>/dev/null
+  g checkout -q feature/s
+}
+integra_main dm363; g merge -q --no-ff -m integra main
+empurra refs/heads/feature/s refs/heads/feature/s
+[ "$rc" = 0 ] && passa 'merge da main publicada na feature: o que veio da main nao volta como novo' || quebra "DM-363: $(mostra)"
+# O commit da main com a linha so sai do intervalo pelo que o servidor anuncia.
+URL_PUSH="$aux/nao-existe.git" empurra refs/heads/feature/s refs/heads/feature/s
+[ "$rc" = 1 ] && diz 'chave de API' && passa 'merge da main com a consulta que falha: o achado fica (falha fechada)' || quebra "DM-363 sem consulta: $(mostra)"
+integra_main dm363-evil; g merge -q --no-ff --no-commit main 2>/dev/null
+printf 'Z=%s0\n' "$SK" > "$R/so-no-merge.txt"; g add -A; g commit -q -m integra
+empurra refs/heads/feature/s refs/heads/feature/s
+m="$(g rev-parse --short=12 HEAD)"
+[ "$rc" = 1 ] && diz "no commit $m" && passa 'merge da main com linha nova na resolucao: barra' || quebra "DM-363 evil: $(mostra)"
+integra_main dm363-edita; g merge -q --no-ff --no-commit main 2>/dev/null
+printf 'K=%s\nZ=%s0\n' "$SK" "$SK" > "$R/da-main.txt"; g add -A; g commit -q -m integra
+empurra refs/heads/feature/s refs/heads/feature/s
+[ "$rc" = 1 ] && passa 'merge que acrescenta linha nova a arquivo da main: barra' || quebra "DM-363 edita: $(mostra)"
+integra_main dm363-sub; g merge -q --no-ff --no-commit main 2>/dev/null
+mkdir -p "$R/a/b/c"; printf 'Z=%s0
+' "$SK" > "$R/a/b/c/fundo.txt"; g add -A; g commit -q -m integra
+empurra refs/heads/feature/s refs/heads/feature/s
+[ "$rc" = 1 ] && passa 'merge com linha nova em arquivo de subpasta: barra' || quebra "DM-363 subpasta: $(mostra)"
 
 echo '== modo, limite e sinal =='
 repo aviso; modo aviso; printf 'K=%s\n' "$SK" > "$R/a.txt"; commita
