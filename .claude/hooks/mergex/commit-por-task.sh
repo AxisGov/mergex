@@ -82,6 +82,14 @@ GIT_R=(git -C "${CWD:-$PWD}")
 if [ "$OPTS_OK" = 1 ] && [ "${#GIT_OPTS[@]}" -gt 0 ] \
   && RAIZ="$("${GIT_R[@]}" "${GIT_OPTS[@]}" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$RAIZ" ]; then
   GIT_R+=("${GIT_OPTS[@]}")
+  # Com `--git-dir`/`--work-tree`, o diretório Git pode não estar sob a raiz: as
+  # funções comuns (branch corrente, mensagem de integração) fazem `git -C <raiz>`
+  # e só o achariam pelo ambiente. Vale para todo git deste processo.
+  case " ${GIT_OPTS[*]} " in
+    *" --git-dir "*|*" --work-tree "*)
+      GD_C="$("${GIT_R[@]}" rev-parse --absolute-git-dir 2>/dev/null)" && [ -n "$GD_C" ] \
+        && export GIT_DIR="$GD_C" GIT_WORK_TREE="$RAIZ" ;;
+  esac
 else
   RAIZ="$(expx_raiz "${CWD:-$PWD}")"
   GIT_R=(git -C "$RAIZ")
