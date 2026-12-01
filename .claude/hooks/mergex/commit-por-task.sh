@@ -56,26 +56,44 @@ GIT_ANTES='(^|[;&|[:space:]])git([[:space:]]+(-C|-c|--git-dir|--work-tree|--name
 printf '%s' "$CMD" | grep -E "${GIT_ANTES}commit([[:space:]]|\$)" >/dev/null || exit 0
 
 CWD="$(printf '%s' "$ENTRADA" | jq -r '.cwd // empty' 2>/dev/null)"
-# O repositório do commit é o do diretório efetivo: com `-C <dir>` (vários se
-# compõem, como no Git; relativo ao cwd do evento), o do diretório dado. Diretório
-# que não se resolve (variável, `~`, escape, inexistente): vale o cwd, como antes.
-# Um repositório só; o `sem-segredo.sh` é quem varre todos os alvos.
-DIR_GIT="${CWD:-$PWD}"
+# O repositório do commit é o que o próprio Git resolve com as opções do comando:
+# `-C <dir>` (vários se compõem; relativo ao cwd do evento), `--git-dir` e
+# `--work-tree`, com valor separado ou depois de `=`, na ordem em que aparecem.
+# A raiz e o índice são lidos com essas mesmas opções (`GIT_R`). Valor que não se
+# resolve (variável, `~` fora de aspas, escape) ou que o Git recusa: vale o cwd,
+# como antes. Um repositório só; o `sem-segredo.sh` é quem varre todos os alvos.
 ARG_SH="(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)"
 PREFIXO_COMMIT="$(printf '%s' "$CMD" | grep -aEo -e "${GIT_ANTES}commit([[:space:]]|\$)" | awk 'NR == 1')"
-while IFS= read -r alvo_c; do
-  [ -n "$alvo_c" ] || continue
+GIT_OPTS=()
+OPTS_OK=1
+while IFS= read -r par_c; do
+  [ -n "$par_c" ] || continue
+  op_c="$(printf '%s' "$par_c" | sed -E 's/^(-C|--git-dir|--work-tree).*/\1/')"
+  alvo_c="$(printf '%s' "$par_c" | sed -E 's/^(-C|--git-dir|--work-tree)([[:space:]]+|=)//')"
   # `~` só expande fora de aspas; entre aspas é nome literal de diretório.
-  case "$alvo_c" in '~'*) DIR_GIT="${CWD:-$PWD}"; break ;; esac
+  case "$alvo_c" in '~'*) OPTS_OK=0; break ;; esac
   case "$alvo_c" in \"*\") alvo_c="${alvo_c#\"}"; alvo_c="${alvo_c%\"}" ;; \'*\') alvo_c="${alvo_c#\'}"; alvo_c="${alvo_c%\'}" ;; esac
-  case "$alvo_c" in ''|*'$'*|*'`'*|*\\*) DIR_GIT="${CWD:-$PWD}"; break ;; esac
-  alvo_c="$(expx_caminho_local "$alvo_c")"
-  case "$alvo_c" in /*) DIR_GIT="$alvo_c" ;; *) DIR_GIT="$DIR_GIT/$alvo_c" ;; esac
+  case "$alvo_c" in ''|*'$'*|*'`'*|*\*) OPTS_OK=0; break ;; esac
+  GIT_OPTS+=("$op_c" "$(expx_caminho_local "$alvo_c")")
 done <<EXPX_C
-$(printf '%s' "$PREFIXO_COMMIT" | grep -aEo -e "-C[[:space:]]+$ARG_SH" | sed -E 's/^-C[[:space:]]+//')
+$(printf '%s' "$PREFIXO_COMMIT" | grep -aEo -e "(-C[[:space:]]+|--(git-dir|work-tree)([[:space:]]+|=))$ARG_SH")
 EXPX_C
-[ -d "$DIR_GIT" ] || DIR_GIT="${CWD:-$PWD}"
-RAIZ="$(expx_raiz "$DIR_GIT")"
+GIT_R=(git -C "${CWD:-$PWD}")
+if [ "$OPTS_OK" = 1 ] && [ "${#GIT_OPTS[@]}" -gt 0 ] \
+  && RAIZ="$("${GIT_R[@]}" "${GIT_OPTS[@]}" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$RAIZ" ]; then
+  GIT_R+=("${GIT_OPTS[@]}")
+  # Com `--git-dir`/`--work-tree`, o diretório Git pode não estar sob a raiz: as
+  # funções comuns (branch corrente, mensagem de integração) fazem `git -C <raiz>`
+  # e só o achariam pelo ambiente. Vale para todo git deste processo.
+  case " ${GIT_OPTS[*]} " in
+    *" --git-dir "*|*" --work-tree "*)
+      GD_C="$("${GIT_R[@]}" rev-parse --absolute-git-dir 2>/dev/null)" && [ -n "$GD_C" ] \
+        && export GIT_DIR="$GD_C" GIT_WORK_TREE="$RAIZ" ;;
+  esac
+else
+  RAIZ="$(expx_raiz "${CWD:-$PWD}")"
+  GIT_R=(git -C "$RAIZ")
+fi
 
 MODO="$(expx_modo "$HOOK" "$PADRAO" "$RAIZ")"
 [ "$MODO" = "desligado" ] && exit 0
@@ -129,10 +147,10 @@ leva_arvore() {
 # O que vai entrar no commit: o índice ou, com `-a`/`--all`, tudo o que mudou nos
 # rastreados desde o HEAD. Nada: não é assunto deste hook.
 if leva_arvore "$CMD"; then
-  PREP="$(git -C "$RAIZ" diff HEAD --name-only 2>/dev/null)" \
-    || PREP="$(git -C "$RAIZ" diff --cached --name-only 2>/dev/null)"
+  PREP="$("${GIT_R[@]}" diff HEAD --name-only 2>/dev/null)" \
+    || PREP="$("${GIT_R[@]}" diff --cached --name-only 2>/dev/null)"
 else
-  PREP="$(git -C "$RAIZ" diff --cached --name-only 2>/dev/null)"
+  PREP="$("${GIT_R[@]}" diff --cached --name-only 2>/dev/null)"
 fi
 [ -n "$PREP" ] || exit 0
 
@@ -223,7 +241,7 @@ fi
 # mistura de tasks, status e suíte não se aplicam. Qualquer outra mensagem —
 # sem Integra-base, ilegível, com trailers que a leitura não isola — segue as
 # regras de sempre: bloquear só com prova.
-if git -C "$RAIZ" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && [ -n "$MSG_LIDA" ]; then
+if "${GIT_R[@]}" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && [ -n "$MSG_LIDA" ]; then
   integracao_da_mensagem "$MSG_LIDA" "$TRABALHO" "$CONTRATO_COMMIT"
   case "$INT_CLASSE" in
     invalida)
@@ -540,8 +558,8 @@ v2_so_ambiente() {
   [ -r "$PORTAO_V2" ] || return 1
   base="$(expx_frontmatter_valor "${ENTREGA_ATUAL:-}" branch_base)"
   [ -n "$base" ] || return 1
-  if ! git -C "$RAIZ" rev-parse -q --verify "$base^{commit}" >/dev/null 2>&1; then
-    git -C "$RAIZ" rev-parse -q --verify "origin/$base^{commit}" >/dev/null 2>&1 || return 1
+  if ! "${GIT_R[@]}" rev-parse -q --verify "$base^{commit}" >/dev/null 2>&1; then
+    "${GIT_R[@]}" rev-parse -q --verify "origin/$base^{commit}" >/dev/null 2>&1 || return 1
     base="origin/$base"
   fi
   set --
