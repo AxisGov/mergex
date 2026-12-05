@@ -363,9 +363,18 @@ if [ -n "$ULTIMO" ] && grep -qx 'entrega=por_sprint' <<<"$MARCA_H"; then
   # o produto das sprints que a main já recebeu.
   printf '%s\n' "$MARCA_H" | awk -F'\t' '/^pr=/ && $2 == "merged" { print $3 }' > "$TMP_DIR/fechados"
   L_SPRINT="$(sed -n '$p' "$TMP_DIR/fechados")"
-  [ -n "$L_SPRINT" ] || sem_prova 'entrega por_sprint reconciliada sem PR fechado que justifique a base' # guarda:V9PLAN
-  g merge-base --is-ancestor "$L_SPRINT" "$BASE" 2>/dev/null \
-    || sem_prova "o último PR fechado ($L_SPRINT) não é ancestral de BASE ($BASE) depois da reconciliação" # guarda:V9PLAN
+  if [ -z "$L_SPRINT" ]; then
+    # DM-364 (refina DM-330 e DM-266): sem PR fechado, só passa a sprint 01 aberta sem
+    # planejamento (prs só com o item 01, que não está merged nem fechado): não há produto
+    # de sprint anterior na main a descontar, então EXCL fica vazio.
+    [ -z "$M_PLAN" ] && [ ! -s "$TMP_DIR/fechados" ] && ! grep -q '^pr=planejamento' <<<"$MARCA_H" \
+      && grep -qx 'sprint_atual=01' <<<"$MARCA_H" \
+      && [ -z "$(printf '%s\n' "$MARCA_H" | awk -F'\t' '/^pr=/ && ($1 != "pr=01" || $2 == "fechado")')" ] \
+      || sem_prova 'entrega por_sprint reconciliada sem PR fechado que justifique a base' # guarda:V9PLAN
+  else
+    g merge-base --is-ancestor "$L_SPRINT" "$BASE" 2>/dev/null \
+      || sem_prova "o último PR fechado ($L_SPRINT) não é ancestral de BASE ($BASE) depois da reconciliação" # guarda:V9PLAN
+  fi
 elif [ -z "$ULTIMO" ] && [ -s "$VALORES" ] && [ "$ORIGEM_BASE" = registrada_sprint ]; then
   printf '%s\n' "$MARCA_H" | awk -F'\t' '/^pr=/ && $2 == "merged" { print $3 }' > "$TMP_DIR/fechados"
   awk -F'\t' '$3 == "registrada_sprint" { print $2 }' "$TMP_DIR/versoes-info" | LC_ALL=C sort -u > "$TMP_DIR/sprint-bases"

@@ -1309,6 +1309,59 @@ rb "$d" "$m2"
 r=$?; [ "$r" = 0 ] || mostra "$aux/rb.out" "$aux/rb.err"
 confere 'registrador: o merge pendente com os controles fora do bloco final e nomeado com o motivo do contrato' "$r"
 
+# DM-364 (refina DM-330 e DM-266; conselhos-municipais, onda-0d-troca-de-orgao-2): por_sprint
+# sem PR de planejamento, a sprint 01 aberta e a main reconciliada antes de qualquer PR
+# fechado. A cadeia prova a base e nao ha sprint anterior a descontar: a V9 segue.
+# (Depois dos casos onda2 porque usa os helpers pm, rb, traz_main, anda_main e e1_so_task.)
+d="$aux/dm364"; sem_planejamento "$d"
+printf '%s\n' '---' 'expx_schema: 1' 'expx_tool: sprintx' 'kind: plano' 'trabalho_id: plan' \
+  'tasks:' '  - id: T-01.01' '    status: pendente' '    arquivos:' '      cria: [src/b.ts]' \
+  '      altera: []' '---' > "$d/docs/sprintx/features/plan/sprint-01/tasks.md"
+printf '%s\n' '---' 'expx_schema: 1' 'expx_tool: sprintx' 'kind: orquestrador' 'trabalho_id: plan' '---' \
+  > "$d/docs/sprintx/features/plan/ORQUESTRADOR.md"
+entrega "$d/$eo" 'branch: feature/plan
+branch_base: main
+sprint_atual: null
+prs: []'
+g -C "$d" add -A; g -C "$d" commit -q -m 'docs(mergex): entrega sem planejamento' -m 'Trabalho: plan'
+e0s "$d" 01; rc_e0=$rc
+pm "$d" e0-abertura; rc_pm=$rc
+e1_so_task "$d" src/b.ts T-01.01
+anda_main "$d" src/r.ts; traz_main "$d" bom; m1="$(git -C "$d" rev-parse HEAD)"
+g -C "$d" add -- "$eo"; g -C "$d" commit -q -m 'docs: persiste metodo pre-e2 (simulado)' -m 'Trabalho: plan
+Metodo: pre-e2'
+rb "$d" "$m1"; rc_rb=$rc
+le_repo "$d"
+[ "$rc_e0" = 0 ] && [ "$rc_pm" = 0 ] && [ "$rc_rb" = 0 ] && [ "$rc" = 0 ] && [ "$(linha sprint_atual)" = 01 ] \
+  && [ "$(grep -c '^pr=' "$aux/out")" = 1 ] && grep -q '^pr=01' "$aux/out" && [ -z "$(linha fechada)" ]
+r=$?; [ "$r" = 0 ] || { echo "        (e0 $rc_e0, pm $rc_pm, rb $rc_rb)"; mostra "$aux/e0s.err" "$aux/pm.err" "$aux/rb.out" "$aux/rb.err" "$aux/err"; }
+confere 'DM-364: sprint 01 sem planejamento, main reconciliada sem PR fechado (fixture)' "$r"
+cp -R "$d" "$d-02"; cp -R "$d" "$d-fechado"
+v9 "$d"
+[ "$rc" = 0 ] && grep -qx 'resultado=ok' "$aux/v9.out" && grep -qx 'origem_base=reconciliacao' "$aux/v9.out" \
+  && ! grep -q 'reconciliada sem PR fechado' "$aux/v9.out"
+r=$?; [ "$r" = 0 ] || mostra "$aux/v9.out" "$aux/v9.err"
+confere 'DM-364: V9 aceita a por_sprint reconciliada na sprint 01 sem PR de planejamento e sem PR fechado' "$r"
+# o mesmo repositorio com sprint_atual 02: sem PR fechado, nada justifica a base. Hoje o
+# leitor ja recusa a 02 sem o item dela; a guarda da DM-364 fica como segunda barreira
+d="$aux/dm364-02"
+sed -i.bak 's/^sprint_atual: 01$/sprint_atual: 02/' "$d/$eo" && rm -f "$d/$eo.bak"
+g -C "$d" add -- "$eo"; g -C "$d" commit -q -m 'docs: sprint_atual 02 sem PR fechado' -m 'Trabalho: plan'
+v9 "$d"
+[ "$rc" = 3 ] && grep -qx 'resultado=v9_sem_prova' "$aux/v9.out"   && ! grep -qx 'resultado=ok' "$aux/v9.out"
+r=$?; [ "$r" = 0 ] || mostra "$aux/v9.out" "$aux/v9.err"
+confere 'DM-364: a mesma reconciliada com sprint_atual 02 e sem PR fechado continua v9_sem_prova (o leitor ja recusa a 02 sem item)' "$r"
+# o PR da sprint 01 fechado sem merge (revisao do mergex#132): a excecao nao vale
+d="$aux/dm364-fechado"
+sed -i.bak "/^  - sprint: ['\"]*01['\"]*\$/,/^    base_sha:/ s/^    estado: .*/    estado: fechado/" "$d/$eo" && rm -f "$d/$eo.bak"
+g -C "$d" add -- "$eo"; g -C "$d" commit -q -m 'docs: PR da sprint 01 fechado sem merge' -m 'Trabalho: plan'
+le_repo "$d"; rc_le=$rc; grep -q "^pr=01$(printf '\t')fechado" "$aux/out"; tem_fechado=$?
+v9 "$d"
+[ "$rc_le" = 0 ] && [ "$tem_fechado" = 0 ] && [ "$rc" = 3 ] && grep -qx 'resultado=v9_sem_prova' "$aux/v9.out" \
+  && grep -q 'reconciliada sem PR fechado que justifique a base' "$aux/v9.out"
+r=$?; [ "$r" = 0 ] || { echo "        (leitor $rc_le, fechado $tem_fechado)"; mostra "$aux/out" "$aux/err" "$aux/v9.out" "$aux/v9.err"; }
+confere 'DM-364: com o PR da sprint 01 fechado sem merge a excecao nao vale: v9_sem_prova' "$r"
+
 grep -Fq -- '--checkpoint e0-abertura' "$ref/00-abertura.md" \
   && grep -Fq -- '--retomar-planejamento' "$ref/00-abertura.md" \
   && grep -Fq 'e0-abertura' "$ref/integracao/sprintx.md" \
