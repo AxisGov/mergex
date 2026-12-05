@@ -365,11 +365,11 @@ if [ -n "$ULTIMO" ] && grep -qx 'entrega=por_sprint' <<<"$MARCA_H"; then
   L_SPRINT="$(sed -n '$p' "$TMP_DIR/fechados")"
   if [ -z "$L_SPRINT" ]; then
     # DM-364 (refina DM-330 e DM-266): sem PR fechado, só passa a sprint 01 aberta sem
-    # planejamento (prs só com o item 01): não há produto de sprint anterior na main a
-    # descontar, então EXCL fica vazio.
+    # planejamento (prs só com o item 01, que não está merged nem fechado): não há produto
+    # de sprint anterior na main a descontar, então EXCL fica vazio.
     [ -z "$M_PLAN" ] && [ ! -s "$TMP_DIR/fechados" ] && ! grep -q '^pr=planejamento' <<<"$MARCA_H" \
       && grep -qx 'sprint_atual=01' <<<"$MARCA_H" \
-      && [ -z "$(printf '%s\n' "$MARCA_H" | awk -F'\t' '/^pr=/ && $1 != "pr=01"')" ] \
+      && [ -z "$(printf '%s\n' "$MARCA_H" | awk -F'\t' '/^pr=/ && ($1 != "pr=01" || $2 == "fechado")')" ] \
       || sem_prova 'entrega por_sprint reconciliada sem PR fechado que justifique a base' # guarda:V9PLAN
   else
     g merge-base --is-ancestor "$L_SPRINT" "$BASE" 2>/dev/null \
